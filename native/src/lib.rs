@@ -18,12 +18,16 @@
 //!
 //! On builds where Sunbird's view table does not name the panel view (2.0.101652),
 //! it uses Sunbird's own user-panel locator instead: the library finds the user
-//! panel render with `phoenix_sigs::locate::user_panel::user_panels`, hooks the
-//! single call to it at the call site (Sunbird hooks the render entry itself, and
-//! its ShadowHook refuses a second hook there), and appends the row to the
-//! element that render returns. Hooking the call site keeps every argument the
-//! render is called with, including the `&mut App` newer builds need to build an
-//! `Img`.
+//! panel render, hooks the single call to it at the call site (Sunbird hooks the
+//! render entry itself, and its ShadowHook refuses a second hook there), and
+//! appends the row to the element that render returns. Hooking the call site
+//! keeps every argument the render is called with, including the `&mut App`
+//! newer builds need to build an `Img`. It first asks
+//! `phoenix_sigs::locate::user_panel::user_panels`; when that locator fails (its
+//! `wrap_call` check found no matching call on 2.0.101652), the library looks up
+//! the render itself by the div id it names (`user-panels-host`, else
+//! `user-panels`), with the same defaults Sunbird uses for its argument count,
+//! and takes the render's single call site.
 //!
 //! Nothing here hard-codes an address or offset for a particular Discord
 //! version; everything is located at runtime. It is still tied to one ABI (the
@@ -48,7 +52,8 @@ use phoenix_sigs::{
         gpui::{Gpui, gpui},
         gpui_layout::{GpuiLayout, StyleOffsets, gpui_layouts},
         image::img_builders,
-        user_panel::{MOST_ARGS, user_panels},
+        stack_arity,
+        user_panel::{Anchor, MOST_ARGS, user_panels},
         views::views,
     },
 };
@@ -575,14 +580,62 @@ fn single_call_site(sites: &[usize], render: usize) -> Result<usize, String> {
     }
 }
 
-/// Finds the user panel render with Sunbird's locator and the single call to it.
+/// Sunbird's fallback argument counts for the user panel render when the
+/// stack reads do not show how many arguments it takes: 5 for the `user-panels`
+/// stack render, 7 for the `user-panels-host` render.
+const fn default_panel_args(anchor: Anchor) -> usize {
+    match anchor {
+        Anchor::Stack => 5,
+        Anchor::Host => 7,
+    }
+}
+
+/// Finds the user panel render without Sunbird's `wrap_call` check: the one
+/// function naming the `user-panels-host` div, else the one naming
+/// `user-panels`, which must have one caller. Its argument count comes from the
+/// stack reads of its arguments, else [`default_panel_args`]. Returns the
+/// render's single call site and the argument index of its `&mut App`.
+fn find_user_panel_render(index: &Index<'_>) -> Result<(usize, usize), String> {
+    let (render, anchor) = match index.literal(Anchor::Host.id()).one("user panel host") {
+        Ok(render) => (render, Anchor::Host),
+        Err(_) => (
+            index.literal(Anchor::Stack.id()).one("user panel render")?,
+            Anchor::Stack,
+        ),
+    };
+    let callers = render.callers();
+    let count = callers.iter().count();
+    if count != 1 {
+        return Err(format!(
+            "user panel render {render:?} has {count} callers, not 1"
+        ));
+    }
+    let args = stack_arity(index, &render).unwrap_or(default_panel_args(anchor));
+    let app_arg = panel_app_arg(args)?;
+    let sites = index.call_sites(render.start);
+    let site = single_call_site(&sites, render.start)?;
+    Ok((site, app_arg))
+}
+
+/// Finds the user panel render and the single call to it, first with Sunbird's
+/// locator and, when that fails, by looking up the render directly.
 fn user_panel_target(index: &Index<'_>) -> Result<Target, String> {
-    let found = user_panels(index)
-        .map_err(|error| format!("the user panel render was not found either: {error}"))?;
-    let app_arg = panel_app_arg(found.args)?;
-    let sites = index.call_sites(found.render);
-    let site = single_call_site(&sites, found.render)?;
-    Ok(Target::UserPanel { site, app_arg })
+    match user_panels(index) {
+        Ok(found) => {
+            let app_arg = panel_app_arg(found.args)?;
+            let sites = index.call_sites(found.render);
+            let site = single_call_site(&sites, found.render)?;
+            Ok(Target::UserPanel { site, app_arg })
+        }
+        Err(locator_error) => {
+            let (site, app_arg) = find_user_panel_render(index).map_err(|direct_error| {
+                format!(
+                    "the user panel render was not found either: {locator_error}; looking it up by its div id failed too: {direct_error}"
+                )
+            })?;
+            Ok(Target::UserPanel { site, app_arg })
+        }
+    }
 }
 
 /// Redirects the user panel render's call site to [`user_panel_detour`].
@@ -1320,6 +1373,11 @@ mod tests {
         assert_eq!(single_call_site(&[0x1234], 0x1000).unwrap(), 0x1234);
         assert!(single_call_site(&[], 0x1000).unwrap_err().contains("nothing calls"));
         assert!(single_call_site(&[0x1234, 0x2345], 0x1000).unwrap_err().contains("2 call sites"));
+        // Fallback argument counts match Sunbird's own defaults.
+        assert_eq!(default_panel_args(Anchor::Stack), 5);
+        assert_eq!(default_panel_args(Anchor::Host), 7);
+        assert_eq!(panel_app_arg(default_panel_args(Anchor::Stack)).unwrap(), 4);
+        assert_eq!(panel_app_arg(default_panel_args(Anchor::Host)).unwrap(), 6);
     }
 
     #[test]
@@ -1330,4 +1388,3 @@ mod tests {
         assert_eq!(hookable_call_len(&[0xE8]), None);
     }
 }
-
