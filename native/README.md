@@ -52,9 +52,16 @@ The plugin declares the `native` permission and loads this DLL with
 ## Building
 
 The easiest way is the **Build native library** workflow in the repository root
-(`.github/workflows/native.yml`, run it from the Actions tab or push a `native-v*` tag). It
-builds on `windows-latest`, uploads `dist/whos-watching-native.dll` and its `.sha256`, and
-attaches them to a release for tags.
+(`.github/workflows/native.yml`). It has two jobs:
+
+- `windows-x64` (any run) tests and builds the crate on `windows-latest` and uploads
+  `dist/whos-watching-native.dll` and its `.sha256` as a workflow artifact. When the run is
+  triggered by a `native-v*` tag (for example by publishing a GitHub release with the tag
+  `native-v1`), the DLL and its checksum are attached to that release too.
+- `plugin` (tags only) rebuilds the plugin with that release's DLL URL and SHA-256 filled in
+  and attaches `whos-watching.js` and `whos-watching-no-native.js` to the release, so the
+  release's `whos-watching.js` can be installed as-is. Nothing is committed back to the
+  repository, whose source keeps the empty defaults.
 
 Locally, on Windows with Rust installed:
 

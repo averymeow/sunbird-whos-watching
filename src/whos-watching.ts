@@ -60,7 +60,7 @@ declare const __WW_NATIVE__: boolean;
    * Optional native library (Windows x64) that draws the spectators' real
    * avatars instead of the SVG badges. Leave both empty to never load it.
    * Point them at the DLL built by .github/workflows/native.yml:
-   *   NATIVE_LIBRARY_URL = "https://github.com/<you>/<repo>/releases/download/native-v1/whos-watching-native.dll"
+   *   NATIVE_LIBRARY_URL = "https://github.com/averymeow/sunbird-whos-watching/releases/download/native-v1/whos-watching-native.dll"
    *   NATIVE_LIBRARY_SHA256 = "<the DLL's sha256, lowercase hex>"
    * Sunbird asks the user to accept each new hash before a library runs.
    */

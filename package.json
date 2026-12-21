@@ -9,7 +9,7 @@
     "build:native": "node scripts/build.mjs native",
     "build:no-native": "node scripts/build.mjs no-native",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test"
   },
   "devDependencies": {
     "esbuild": "^0.28.0",

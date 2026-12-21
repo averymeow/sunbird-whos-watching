@@ -48,12 +48,21 @@ Turn on **Developer: simulate 3 spectators** in the plugin's settings. The panel
 
 The native library is the only way to draw the viewers' **real avatar pictures**: Sunbird's JS view hook can only add text and single-colour SVG icons. It is a separate DLL built from [`native/`](native/) by the GitHub Actions workflow in [`.github/workflows/native.yml`](.github/workflows/native.yml). The plugin loads nothing until you point it at a DLL and its SHA-256, so this step is optional; without it you keep the SVG badges.
 
-**1. Build the DLL.** In your GitHub repository open **Actions → Build native library → Run workflow** (or push a tag such as `native-v1` to also get a GitHub release with the DLL attached). When the run finishes, download the `whos-watching-native-windows-x64` artifact, or use the release asset `whos-watching-native.dll`. The run's summary and the `whos-watching-native.dll.sha256` file give the SHA-256.
+**1. Build the DLL and the configured plugin (release).** In [`averymeow/sunbird-whos-watching`](https://github.com/averymeow/sunbird-whos-watching) go to **Releases → Draft a new release**, type the tag `native-v1`, and publish it. Publishing a `native-v*` tag runs the **Build native library** workflow ([`.github/workflows/native.yml`](.github/workflows/native.yml)) on `windows-latest`, and when it passes the release gets these assets:
 
-**2. Point the plugin at it.** In [`src/whos-watching.ts`](src/whos-watching.ts#L67-L68) set:
+| Release asset | What it is |
+| --- | --- |
+| `whos-watching-native.dll` | The native library for Windows x64. |
+| `whos-watching-native.dll.sha256` | Its SHA-256 (also shown in the run summary). |
+| `whos-watching.js` | The plugin rebuilt with this release's DLL URL and SHA-256 already filled in. |
+| `whos-watching-no-native.js` | The copy without the `native` permission (same as in the repository). |
+
+Download `whos-watching.js` from the release and install that file as the plugin; step 2 is already done for you. You can also start the same workflow by hand from **Actions → Build native library → Run workflow**; that run only builds the DLL and uploads it (plus `whos-watching-native.dll.sha256`) as the `whos-watching-native-windows-x64` artifact with the hash in the summary, and step 2 applies.
+
+**2. Point the plugin at the DLL yourself (optional).** If you built the DLL another way, or want to change the library URL, set these in [`src/whos-watching.ts`](src/whos-watching.ts#L67-L68):
 
 ```ts
-const NATIVE_LIBRARY_URL = "https://github.com/<you>/<repo>/releases/download/native-v1/whos-watching-native.dll";
+const NATIVE_LIBRARY_URL = "https://github.com/averymeow/sunbird-whos-watching/releases/download/native-v1/whos-watching-native.dll";
 const NATIVE_LIBRARY_SHA256 = "<the DLL's sha256, lowercase hex>";
 ```
 
@@ -134,7 +143,7 @@ Both bundles are IIFE, es2023, with the header lifted from the `// @` lines of [
 
 ### Native library
 
-The optional avatar-row DLL is the Rust crate in [`native/`](native/) (see [`native/README.md`](native/README.md)). The easiest way to build it is the **Build native library** GitHub Actions workflow ([`.github/workflows/native.yml`](.github/workflows/native.yml)), which builds on `windows-latest`. To build it yourself on a Windows machine with Rust installed:
+The optional avatar-row DLL is the Rust crate in [`native/`](native/) (see [`native/README.md`](native/README.md)). The easiest way to build it is the **Build native library** GitHub Actions workflow ([`.github/workflows/native.yml`](.github/workflows/native.yml)), which tests and builds it on `windows-latest`: run it by hand for the DLL artifact, or publish a release with a `native-v*` tag (such as `native-v1`) to get the DLL, its checksum and a pre-configured `whos-watching.js` attached to that release (see [Installing the native library](#installing-the-native-library-windows-x64)). To build it yourself on a Windows machine with Rust installed:
 
 ```
 cargo test --manifest-path native/Cargo.toml     # pure helper tests, any platform
