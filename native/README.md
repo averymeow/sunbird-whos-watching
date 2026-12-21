@@ -4,12 +4,15 @@ Optional native library (Windows x86-64 DLL) for the WhosWatching Sunbird plugin
 spectators' real avatar pictures in a small row under Discord's account-row panel, where the
 plugin's JS alone can only draw single-colour SVG badges.
 
-> **Status: compiles and passes its unit tests; not yet run against a live Discord Phoenix client.**
-> `cargo test` passes (6 tests), `cargo build` succeeds in debug and release on the host, and
-> `cargo check --target x86_64-pc-windows-msvc` is clean. The Windows DLL link step runs in
-> `.github/workflows/native.yml` on `windows-latest`. The library is tied to Sunbird's native
-> API version 1 and to the Sunbird revision pinned in `Cargo.toml`. If locating or hooking fails
-> on a Discord build, the library reports the error and the plugin keeps drawing its SVG badges.
+> **Status: builds for Windows in CI and passes its unit tests; not yet run against a live Discord
+> Phoenix client.** `cargo test` passes (6 tests), `cargo build` succeeds in debug and release on
+> the host, and `cargo check --target x86_64-pc-windows-msvc` is clean. The Windows DLL is built
+> and linked by `.github/workflows/native.yml` on `windows-latest`; the first one is attached to
+> the `native-v1` release (662,016 bytes, SHA-256
+> `d081ba220340dfcf12797cd7a7d267613396cd4263675865712be91a0d25ab63`). The library is tied to
+> Sunbird's native API version 1 and to the Sunbird revision pinned in `Cargo.toml`. If locating
+> or hooking fails on a Discord build, the library reports the error and the plugin keeps drawing
+> its SVG badges.
 
 ## How it works
 
