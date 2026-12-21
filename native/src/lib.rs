@@ -16,6 +16,15 @@
 //! each showing a spectator's avatar from `cdn.discordapp.com`. The plugin's JS
 //! side sends the spectators to draw with the `ww_set_viewers` export.
 //!
+//! On builds where Sunbird's view table does not name the panel view (2.0.101652),
+//! it uses Sunbird's own user-panel locator instead: the library finds the user
+//! panel render with `phoenix_sigs::locate::user_panel::user_panels`, hooks the
+//! single call to it at the call site (Sunbird hooks the render entry itself, and
+//! its ShadowHook refuses a second hook there), and appends the row to the
+//! element that render returns. Hooking the call site keeps every argument the
+//! render is called with, including the `&mut App` newer builds need to build an
+//! `Img`.
+//!
 //! Nothing here hard-codes an address or offset for a particular Discord
 //! version; everything is located at runtime. It is still tied to one ABI (the
 //! `Api` layout below and the Sunbird revision noted in `Cargo.toml`), and it
@@ -39,6 +48,7 @@ use phoenix_sigs::{
         gpui::{Gpui, gpui},
         gpui_layout::{GpuiLayout, StyleOffsets, gpui_layouts},
         image::img_builders,
+        user_panel::{MOST_ARGS, user_panels},
         views::views,
     },
 };
@@ -194,6 +204,28 @@ type ImgIntoAnyFn = unsafe extern "C" fn(*mut RawAny, *mut RawImg) -> *mut RawAn
 /// A cached view's render closure: writes the finished element through `out`, returns `out`.
 type RenderFn = unsafe extern "C" fn(*mut RawAny, usize, usize, usize) -> *mut RawAny;
 
+/// The user panel render: x86-64 sret, the return slot first and `&mut App` last,
+/// at most [`MOST_ARGS`] arguments. Extra arguments forwarded past the real count
+/// are ignored by the callee, as Sunbird's own detour forwards all eight.
+type UserPanelRenderFn =
+    unsafe extern "C" fn(usize, usize, usize, usize, usize, usize, usize, usize) -> usize;
+
+/// Which render entry the install hooks.
+enum Target {
+    /// The panel view's render entry, hooked through `Api::hook`.
+    View(usize),
+    /// The single call to the user panel render, hooked at the call site; `app_arg`
+    /// is the argument index of its `&mut App` (the last one).
+    UserPanel { site: usize, app_arg: usize },
+}
+
+/// The route that hooked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Route {
+    View,
+    UserPanel,
+}
+
 /// `gpui::img`: builds an `Img` from a source string, with the live `App` on newer builds.
 enum ImgNew {
     Plain(ImgNewFn),
@@ -250,7 +282,7 @@ impl State {
         if self.api.is_none() {
             return Status::NoApi;
         }
-        if ORIG.load(Ordering::Acquire) != 0 && HOOKED.get().is_some() {
+        if row_hooked() && HOOKED.get().is_some() {
             return Status::Hooked;
         }
         if let Some(error) = &self.error {
@@ -269,10 +301,27 @@ static STATE: Mutex<State> = Mutex::new(State {
 
 /// The view's render entry once located. Kept across reloads, since the address is the same.
 static TARGET: AtomicUsize = AtomicUsize::new(0);
-/// The entry that runs the original render, filled in by `Api::hook`. Zero while unhooked.
+/// The entry that runs the original view render, filled in by `Api::hook`. Zero while unhooked.
 static ORIG: AtomicUsize = AtomicUsize::new(0);
+/// The call site of the user panel render, when the view route found no view.
+static PANEL_SITE: AtomicUsize = AtomicUsize::new(0);
+/// The argument index of the user panel render's `&mut App`, or `usize::MAX` before locating.
+static PANEL_APP_ARG: AtomicUsize = AtomicUsize::new(usize::MAX);
+/// The entry the user panel call site originally called, returned by `Image::hook_call`.
+/// Zero while the call site is not redirected.
+static PANEL_ORIG: AtomicUsize = AtomicUsize::new(0);
+/// Discord's own image, kept for putting the user panel call instruction back on unload.
+static HOST: OnceLock<&'static Image<'static>> = OnceLock::new();
+/// The call bytes `Image::hook_call` replaced at the user panel call site, to
+/// restore on unload: `(site, len, original bytes)`.
+static SAVED_CALL: Mutex<Option<(usize, usize, [u8; 6])>> = Mutex::new(None);
 /// The located builders. Set once; the addresses do not change while Discord runs.
 static HOOKED: OnceLock<Hooked> = OnceLock::new();
+
+/// Whether either route currently has its hook in place.
+fn row_hooked() -> bool {
+    ORIG.load(Ordering::Acquire) != 0 || PANEL_ORIG.load(Ordering::Acquire) != 0
+}
 
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
@@ -329,7 +378,11 @@ pub unsafe extern "C" fn sunbird_native_unload() {
         // SAFETY: `target` is the entry this library hooked through the same API.
         let _ = unsafe { (api.unhook)(api.context, target as *mut c_void) };
     }
+    if PANEL_ORIG.load(Ordering::Acquire) != 0 {
+        restore_user_panel_call();
+    }
     ORIG.store(0, Ordering::Release);
+    PANEL_ORIG.store(0, Ordering::Release);
     let mut state = state();
     state.api = None;
     state.viewers.clear();
@@ -414,7 +467,8 @@ fn spawn_install(api: Api) {
         .spawn(move || {
             let result = ensure_hooked(&api);
             match &result {
-                Ok(()) => log(&api, 2, "avatar row: native library hooked the account-row panel view"),
+                Ok(Route::View) => log(&api, 2, "avatar row: native library hooked the account-row panel view"),
+                Ok(Route::UserPanel) => log(&api, 2, "avatar row: native library hooked the user panel render"),
                 Err(error) => {
                     log(&api, 0, &format!("avatar row: native library could not hook the panel view: {error}; the plugin falls back to SVG badges"));
                 }
@@ -433,41 +487,152 @@ fn spawn_install(api: Api) {
     }
 }
 
-/// Locates the panel view and its builders on first use, then hooks the view
-/// through Sunbird. A reload after unload only hooks again.
-fn ensure_hooked(api: &Api) -> Result<(), String> {
-    let mut target = TARGET.load(Ordering::Acquire);
-    if target == 0 || HOOKED.get().is_none() {
+/// Locates the panel view (or the user panel render) and the builders on first
+/// use, then hooks that render through Sunbird. A reload after unload only hooks again.
+fn ensure_hooked(api: &Api) -> Result<Route, String> {
+    let mut view_target = TARGET.load(Ordering::Acquire);
+    let mut panel_site = PANEL_SITE.load(Ordering::Acquire);
+    if HOOKED.get().is_none() || (view_target == 0 && panel_site == 0) {
         let (found, builders) = locate(api)?;
         let _ = HOOKED.set(builders);
-        TARGET.store(found, Ordering::Release);
-        target = found;
+        match found {
+            Target::View(addr) => {
+                TARGET.store(addr, Ordering::Release);
+                view_target = addr;
+            }
+            Target::UserPanel { site, app_arg } => {
+                PANEL_APP_ARG.store(app_arg, Ordering::Release);
+                PANEL_SITE.store(site, Ordering::Release);
+                panel_site = site;
+            }
+        }
     }
-    if ORIG.load(Ordering::Acquire) != 0 {
-        return Ok(());
+    if view_target != 0 {
+        if ORIG.load(Ordering::Acquire) != 0 {
+            return Ok(Route::View);
+        }
+        let detour: RenderFn = render_detour;
+        let mut original: *mut c_void = ptr::null_mut();
+        // SAFETY: `view_target` is the panel view's render entry with `RenderFn`'s signature,
+        // and the detour forwards every argument to the original Sunbird fills in.
+        let rc = unsafe {
+            (api.hook)(
+                api.context,
+                view_target as *mut c_void,
+                detour as *const () as *mut c_void,
+                &mut original,
+            )
+        };
+        if rc != 0 || original.is_null() {
+            return Err(format!("Sunbird's hook call returned {rc}"));
+        }
+        ORIG.store(original as usize, Ordering::Release);
+        return Ok(Route::View);
     }
-    let detour: RenderFn = render_detour;
-    let mut original: *mut c_void = ptr::null_mut();
-    // SAFETY: `target` is the panel view's render entry with `RenderFn`'s signature,
-    // and the detour forwards every argument to the original Sunbird fills in.
-    let rc = unsafe {
-        (api.hook)(
-            api.context,
-            target as *mut c_void,
-            detour as *const () as *mut c_void,
-            &mut original,
-        )
-    };
-    if rc != 0 || original.is_null() {
-        return Err(format!("Sunbird's hook call returned {rc}"));
+    if panel_site != 0 {
+        if PANEL_ORIG.load(Ordering::Acquire) != 0 {
+            return Ok(Route::UserPanel);
+        }
+        hook_user_panel_call(panel_site)?;
+        return Ok(Route::UserPanel);
     }
-    ORIG.store(original as usize, Ordering::Release);
+    Err("neither the panel view nor the user panel render could be located".to_owned())
+}
+
+/// Length of the x86 call instruction at `site`, from its first bytes: `call rel32`
+/// (5 bytes) or `call [rip + slot]` (6 bytes), the two `Image::hook_call` patches.
+fn hookable_call_len(first: &[u8]) -> Option<usize> {
+    match first {
+        [0xE8, _] => Some(5),
+        [0xFF, 0x15] => Some(6),
+        _ => None,
+    }
+}
+
+/// The argument index of the user panel render's `&mut App`, which is its last
+/// argument, or an error when the render takes more arguments than a hook passes on.
+fn panel_app_arg(args: usize) -> Result<usize, String> {
+    if args == 0 {
+        return Err("the user panel render takes no arguments".to_owned());
+    }
+    if args > MOST_ARGS {
+        return Err(format!(
+            "the user panel render takes {args} arguments, more than the {MOST_ARGS} a hook forwards"
+        ));
+    }
+    Ok(args - 1)
+}
+
+/// The one call site calling the user panel render at `render`.
+fn single_call_site(sites: &[usize], render: usize) -> Result<usize, String> {
+    match sites {
+        [only] => Ok(*only),
+        [] => Err(format!("nothing calls the user panel render at {render:#x}")),
+        many => Err(format!(
+            "the user panel render at {render:#x} has {} call sites, not 1",
+            many.len()
+        )),
+    }
+}
+
+/// Finds the user panel render with Sunbird's locator and the single call to it.
+fn user_panel_target(index: &Index<'_>) -> Result<Target, String> {
+    let found = user_panels(index)
+        .map_err(|error| format!("the user panel render was not found either: {error}"))?;
+    let app_arg = panel_app_arg(found.args)?;
+    let sites = index.call_sites(found.render);
+    let site = single_call_site(&sites, found.render)?;
+    Ok(Target::UserPanel { site, app_arg })
+}
+
+/// Redirects the user panel render's call site to [`user_panel_detour`].
+///
+/// Sunbird hooks the render entry itself (its ShadowHook refuses a second hook
+/// there) and the call that wraps the finished panel stack; hooking the call to
+/// the render instead leaves Sunbird's hooks in place and hands the detour every
+/// argument the render is called with, including `&mut App`.
+fn hook_user_panel_call(site: usize) -> Result<(), String> {
+    let host = *HOST
+        .get()
+        .ok_or_else(|| "Discord's image was not kept for the hook".to_owned())?;
+    // SAFETY: `site` is a call instruction inside Discord's mapped code.
+    let first = unsafe { std::slice::from_raw_parts(site as *const u8, 2) };
+    let len = hookable_call_len(first)
+        .ok_or_else(|| format!("the call at {site:#x} is not a call rel32 or through a slot"))?;
+    // SAFETY: as above, and `len` covers the whole call instruction.
+    let before = unsafe { std::slice::from_raw_parts(site as *const u8, len) };
+    let mut bytes = [0u8; 6];
+    bytes[..len].copy_from_slice(before);
+    *SAVED_CALL.lock().unwrap_or_else(PoisonError::into_inner) = Some((site, len, bytes));
+    // SAFETY: `site` is the call to the user panel render, which takes
+    // `app_arg + 1 <= MOST_ARGS` arguments; `user_panel_detour` forwards all eight
+    // and has the x86-64 sret signature, and the prefix is empty.
+    let original = unsafe { host.hook_call(site, &[], user_panel_detour as *const () as usize) }
+        .map_err(|error| {
+            let _ = SAVED_CALL.lock().map(|mut saved| saved.take());
+            format!("could not hook the user panel render's call site: {error}")
+        })?;
+    PANEL_ORIG.store(original, Ordering::Release);
     Ok(())
 }
 
+/// Puts the call instruction back the way it was before [`hook_user_panel_call`].
+fn restore_user_panel_call() {
+    let saved = SAVED_CALL
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let (Some((site, len, bytes)), Some(host)) = (saved, HOST.get()) {
+        // SAFETY: these are the call's own bytes, read just before `hook_call`
+        // rewrote them; writing them back unredirects the call.
+        let _ = unsafe { host.write_code(site, &bytes[..len]) };
+    }
+}
+
 /// Asks Sunbird for its index of Discord, finds the panel view's render entry
-/// and GPUI's builders in it, and decodes the offsets they need.
-fn locate(api: &Api) -> Result<(usize, Hooked), String> {
+/// (or the user panel render's call site) and GPUI's builders in it, and decodes
+/// the offsets they need.
+fn locate(api: &Api) -> Result<(Target, Hooked), String> {
     // SAFETY: Sunbird's index takes its context and returns a process-lifetime pointer or null.
     let parts_ptr = unsafe { (api.index)(api.context) };
     if parts_ptr.is_null() {
@@ -485,12 +650,17 @@ fn locate(api: &Api) -> Result<(usize, Hooked), String> {
     // The index borrows the image for as long as the hook lives, so it must not
     // live on this thread's stack.
     let host: &'static Image<'static> = Box::leak(Box::new(host));
+    let _ = HOST.set(host);
 
     // SAFETY: `parts` came from Sunbird's index of this same image in this process.
     let index = unsafe { Index::from_parts(host, Isa::HOST, parts) }
         .map_err(|error| format!("could not read Sunbird's index: {error}"))?;
 
-    let target = panel_view(&index)?;
+    let target = match panel_view(&index) {
+        Ok(render) => Target::View(render),
+        Err(view_error) => user_panel_target(&index)
+            .map_err(|panel_error| format!("{view_error}; {panel_error}"))?,
+    };
 
     let found = gpui(&index).map_err(|error| format!("GPUI builders not found: {error}"))?;
     if found.div_push_any.is_none() {
@@ -588,6 +758,51 @@ unsafe extern "C" fn render_detour(
         unsafe { decorate(out, cx) };
     }));
     ret
+}
+
+/// The user panel render's detour, installed at its single call site: forwards
+/// all eight arguments to the render (Sunbird's own detour on the entry runs
+/// first when it is installed), then appends the avatar row to the element the
+/// render returned.
+unsafe extern "C" fn user_panel_detour(
+    a0: usize,
+    a1: usize,
+    a2: usize,
+    a3: usize,
+    a4: usize,
+    a5: usize,
+    a6: usize,
+    a7: usize,
+) -> usize {
+    let mut orig = PANEL_ORIG.load(Ordering::Acquire);
+    if orig == 0 {
+        // The hook is in place just before the install thread stores `orig`;
+        // wait for it instead of returning without an element.
+        for _ in 0..1_000_000 {
+            std::hint::spin_loop();
+            orig = PANEL_ORIG.load(Ordering::Acquire);
+            if orig != 0 {
+                break;
+            }
+        }
+        if orig == 0 {
+            return a0;
+        }
+    }
+    // SAFETY: `orig` is the entry the call reached before `Image::hook_call`
+    // redirected it, with `UserPanelRenderFn`'s sret signature.
+    let original: UserPanelRenderFn = unsafe { std::mem::transmute(orig) };
+    let out = unsafe { original(a0, a1, a2, a3, a4, a5, a6, a7) };
+    let all = [a0, a1, a2, a3, a4, a5, a6, a7];
+    let app = PANEL_APP_ARG.load(Ordering::Acquire);
+    let cx = if app < all.len() { all[app] } else { 0 };
+    let slot = if out != 0 { out } else { a0 };
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: `slot` is the render's return slot, where the original wrote
+        // an `AnyElement`, and `cx` is the `&mut App` the render was handed.
+        unsafe { decorate(slot as *mut RawAny, cx) };
+    }));
+    out
 }
 
 /// Adds the avatar row to the element the panel view rendered.
@@ -1094,4 +1309,25 @@ mod tests {
         ];
         assert!(pick_panel_view(&ambiguous).unwrap_err().contains("several views"));
     }
+
+    #[test]
+    fn picks_the_user_panel_app_argument_and_call_site() {
+        assert_eq!(panel_app_arg(5).unwrap(), 4);
+        assert_eq!(panel_app_arg(7).unwrap(), 6);
+        assert_eq!(panel_app_arg(8).unwrap(), 7);
+        assert!(panel_app_arg(0).is_err());
+        assert!(panel_app_arg(9).unwrap_err().contains("9 arguments"));
+        assert_eq!(single_call_site(&[0x1234], 0x1000).unwrap(), 0x1234);
+        assert!(single_call_site(&[], 0x1000).unwrap_err().contains("nothing calls"));
+        assert!(single_call_site(&[0x1234, 0x2345], 0x1000).unwrap_err().contains("2 call sites"));
+    }
+
+    #[test]
+    fn recognises_x86_call_sites() {
+        assert_eq!(hookable_call_len(&[0xE8, 0x00]), Some(5));
+        assert_eq!(hookable_call_len(&[0xFF, 0x15]), Some(6));
+        assert_eq!(hookable_call_len(&[0x90, 0x90]), None);
+        assert_eq!(hookable_call_len(&[0xE8]), None);
+    }
 }
+
