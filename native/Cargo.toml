@@ -13,10 +13,10 @@ license = "MIT"
 crate-type = ["cdylib"]
 
 [dependencies]
-# Sunbird's reverse-engineering crates at the revision the native ABI below was
-# read from. They are fetched from GitHub at build time.
-phoenix-hook = { git = "https://github.com/sunbird-tools/sunbird", rev = "f215d3acb6178fdba9d79081217a8113791be3b1" }
-phoenix-sigs = { git = "https://github.com/sunbird-tools/sunbird", rev = "f215d3acb6178fdba9d79081217a8113791be3b1" }
+# Sunbird's reverse-engineering crates at the v0.8.6 tag, the runtime the
+# library is loaded into. They are fetched from GitHub at build time.
+phoenix-hook = { git = "https://github.com/sunbird-tools/sunbird", rev = "9db86e4db7684ae6e87b6b57312d87974348c622" }
+phoenix-sigs = { git = "https://github.com/sunbird-tools/sunbird", rev = "9db86e4db7684ae6e87b6b57312d87974348c622" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

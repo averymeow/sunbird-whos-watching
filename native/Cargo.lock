@@ -52,8 +52,8 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "phoenix-hook"
-version = "0.8.5"
-source = "git+https://github.com/sunbird-tools/sunbird?rev=f215d3acb6178fdba9d79081217a8113791be3b1#f215d3acb6178fdba9d79081217a8113791be3b1"
+version = "0.8.6"
+source = "git+https://github.com/sunbird-tools/sunbird?rev=9db86e4db7684ae6e87b6b57312d87974348c622#9db86e4db7684ae6e87b6b57312d87974348c622"
 dependencies = [
  "flub",
  "iced-x86",
@@ -64,8 +64,8 @@ dependencies = [
 
 [[package]]
 name = "phoenix-sigs"
-version = "0.8.5"
-source = "git+https://github.com/sunbird-tools/sunbird?rev=f215d3acb6178fdba9d79081217a8113791be3b1#f215d3acb6178fdba9d79081217a8113791be3b1"
+version = "0.8.6"
+source = "git+https://github.com/sunbird-tools/sunbird?rev=9db86e4db7684ae6e87b6b57312d87974348c622#9db86e4db7684ae6e87b6b57312d87974348c622"
 dependencies = [
  "flub",
  "iced-x86",
