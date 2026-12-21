@@ -54,7 +54,7 @@ The native library is the only way to draw the viewers' **real avatar pictures**
 
 | Release asset | What it is |
 | --- | --- |
-| `whos-watching-native.dll` | The native library for Windows x64 (663,552 bytes). **SHA-256:** `9c99c295f4e8f25dc12e8280c6d72a4d794721c38645d921d734874790994a93` |
+| `whos-watching-native.dll` | The native library for Windows x64 (663,552 bytes). **URL:** `https://github.com/averymeow/sunbird-whos-watching/releases/download/native-v2/whos-watching-native.dll` · **SHA-256:** `9c99c295f4e8f25dc12e8280c6d72a4d794721c38645d921d734874790994a93` |
 | `whos-watching-native.dll.sha256` | The same checksum, as written by the build. |
 
 The earlier [`native-v1`](https://github.com/averymeow/sunbird-whos-watching/releases/tag/native-v1) release also has `whos-watching.js` and `whos-watching-no-native.js` attached (built with the `native-v1` DLL URL and SHA-256). `native-v2`'s tag run attached only the two DLL assets, so install the repository's [`whos-watching.js`](whos-watching.js) — it already carries the `native-v2` URL and hash.
