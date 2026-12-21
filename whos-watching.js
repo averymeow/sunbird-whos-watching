@@ -15,6 +15,7 @@
     const SNOWFLAKE = /^\d{1,25}$/;
     const MAX_AVATAR_ICONS = 8;
     const PANEL_VIEW_NAMES = [
+      "discord_desktop_user_panel_view::view::UserPanelView",
       "user_panel_view::PanelView",
       "discord_desktop::ui::user_panel_view::PanelView"
     ];

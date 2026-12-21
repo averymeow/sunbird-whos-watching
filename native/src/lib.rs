@@ -6,7 +6,9 @@
 //! an [`Api`] with its own shared code index and hook helper; the library uses
 //! `phoenix-sigs` to find, in the running Discord binary:
 //!
-//! * the render entry of the account-row panel view (`...::user_panel_view::PanelView`),
+//! * the render entry of the account-row panel view (`...::user_panel_view::PanelView`
+//!   on older builds, `discord_desktop_user_panel_view::view::UserPanelView` since
+//!   Discord Phoenix 2.0.101321/2.0.101652),
 //! * GPUI's `Div` and `Img` builders and the struct offsets they need,
 //!
 //! hooks that render entry through `Api::hook`, and after the original renders,
@@ -37,7 +39,7 @@ use phoenix_sigs::{
         gpui::{Gpui, gpui},
         gpui_layout::{GpuiLayout, StyleOffsets, gpui_layouts},
         image::img_builders,
-        views::{ViewEntry, views},
+        views::views,
     },
 };
 use serde::Deserialize;
@@ -59,7 +61,12 @@ const MAX_URL: usize = 512;
 /// Only Discord's CDN is drawn. The JS side only ever sends URLs under this prefix.
 const URL_PREFIX: &str = "https://cdn.discordapp.com/";
 /// The view's full Rust type name, and the suffix every build's name ends with.
-const PANEL_VIEW_NAME: &str = "discord_desktop::ui::user_panel_view::PanelView";
+/// The account-row panel view's full type path, newest Discord build first.
+const PANEL_VIEW_NAMES: &[&str] = &[
+    "discord_desktop_user_panel_view::view::UserPanelView",
+    "discord_desktop::ui::user_panel_view::PanelView",
+];
+/// The older builds' path suffix, for when the full name is not in the table.
 const PANEL_VIEW_SUFFIX: &str = "::user_panel_view::PanelView";
 
 /// Buffer sizes Sunbird's `phoenix_sigs::layout` fixes for these GPUI structs.
@@ -523,28 +530,36 @@ fn image_base(image: &Image<'_>) -> usize {
     image.segments.iter().map(|segment| segment.addr).min().unwrap_or(0)
 }
 
-/// The render entry of the account-row panel view: the entry with the view's
-/// full type name, else the only entry whose name ends with its path.
+/// The render entry of the account-row panel view: the entry with one of the
+/// view's full type names (newest first), else the only entry whose name ends
+/// with the older builds' path.
 fn panel_view(index: &Index<'_>) -> Result<usize, String> {
     let found = views(index).map_err(|error| format!("view entries not found: {error}"))?;
-    if let Some(entry) = found.entries.iter().find(|entry| entry.name == PANEL_VIEW_NAME) {
-        return Ok(entry.render);
+    let names: Vec<&str> = found.entries.iter().map(|entry| entry.name.as_str()).collect();
+    let name = pick_panel_view(&names)?;
+    let entry = found.entries.iter().find(|entry| entry.name == name);
+    entry.map(|entry| entry.render).ok_or_else(|| format!("no view named {name} on this build"))
+}
+
+/// Picks the panel view's name from the view table's names: the first full
+/// name in [`PANEL_VIEW_NAMES`] that is present, else the single name ending
+/// with [`PANEL_VIEW_SUFFIX`].
+fn pick_panel_view<'a>(names: &[&'a str]) -> Result<&'a str, String> {
+    if let Some(found) = PANEL_VIEW_NAMES.iter().find_map(|wanted| names.iter().copied().find(|name| name == wanted)) {
+        return Ok(found);
     }
-    let matched: Vec<&ViewEntry> = found
-        .entries
-        .iter()
-        .filter(|entry| entry.name.ends_with(PANEL_VIEW_SUFFIX))
-        .collect();
+    let matched: Vec<&'a str> = names.iter().copied().filter(|name| name.ends_with(PANEL_VIEW_SUFFIX)).collect();
     match matched.as_slice() {
-        [] => Err(format!("no view named {PANEL_VIEW_NAME} on this build")),
-        [only] => Ok(only.render),
-        several => {
-            let names: Vec<&str> = several.iter().map(|entry| entry.name.as_str()).collect();
-            Err(format!(
-                "several views end with {PANEL_VIEW_SUFFIX} and none has the full name: {}",
-                names.join(", ")
-            ))
-        }
+        [] => Err(format!(
+            "no view named {} (or {}) on this build",
+            PANEL_VIEW_NAMES[0],
+            PANEL_VIEW_NAMES[1..].join(" / ")
+        )),
+        [only] => Ok(only),
+        several => Err(format!(
+            "several views end with {PANEL_VIEW_SUFFIX} and none has the full name: {}",
+            several.join(", ")
+        )),
     }
 }
 
@@ -1043,5 +1058,40 @@ mod tests {
     fn encodes_gpui_lengths() {
         assert_eq!(gpui_px(16.0), u64::from(16.0f32.to_bits()) << 32);
         assert_eq!(fraction(1.0), 0x3F80_0000_0000_0002);
+    }
+
+    #[test]
+    fn picks_the_panel_view_by_each_builds_name() {
+        // 2.0.101321/2.0.101652 name the view in its own crate.
+        let new_build = [
+            "leyline::hosted::Button",
+            "discord_desktop_user_panel_view::view::UserPanelView",
+        ];
+        assert_eq!(
+            pick_panel_view(&new_build).unwrap(),
+            "discord_desktop_user_panel_view::view::UserPanelView"
+        );
+        // Older builds use the shared ui module's name, full or as a suffix.
+        let old_build = [
+            "leyline::hosted::Button",
+            "discord_desktop::ui::user_panel_view::PanelView",
+        ];
+        assert_eq!(
+            pick_panel_view(&old_build).unwrap(),
+            "discord_desktop::ui::user_panel_view::PanelView"
+        );
+        let moved_build = ["some_crate::user_panel_view::PanelView"];
+        assert_eq!(pick_panel_view(&moved_build).unwrap(), "some_crate::user_panel_view::PanelView");
+        // A table without it (as on 2.0.101652, where Sunbird's view locator does
+        // not name app views) reports that plainly instead of picking a stranger.
+        let missing = ["leyline::hosted::Button", "discord_desktop_chat::chat::pane::ChatPaneView"];
+        let err = pick_panel_view(&missing).unwrap_err();
+        assert!(err.contains("discord_desktop_user_panel_view::view::UserPanelView"), "{err}");
+        // Ambiguous short names are refused.
+        let ambiguous = [
+            "a::user_panel_view::PanelView",
+            "b::user_panel_view::PanelView",
+        ];
+        assert!(pick_panel_view(&ambiguous).unwrap_err().contains("several views"));
     }
 }

@@ -5,7 +5,7 @@ spectators' real avatar pictures in a small row under Discord's account-row pane
 plugin's JS alone can only draw single-colour SVG badges.
 
 > **Status: builds for Windows in CI and passes its unit tests; not yet run against a live Discord
-> Phoenix client.** `cargo test` passes (6 tests), `cargo build` succeeds in debug and release on
+> Phoenix client.** `cargo test` passes (7 tests), `cargo build` succeeds in debug and release on
 > the host, and `cargo check --target x86_64-pc-windows-msvc` is clean. The Windows DLL is built
 > and linked by `.github/workflows/native.yml` on `windows-latest`; the first one is attached to
 > the `native-v1` release (662,016 bytes, SHA-256
@@ -24,8 +24,11 @@ The plugin declares the `native` permission and loads this DLL with
    can take seconds to build and `init` runs on Discord's UI thread.
 2. The worker asks Sunbird for its index of Discord (`Api::index`), builds a `phoenix_sigs`
    `Index` from it, and looks up:
-   - the render entry of the account-row panel view, `discord_desktop::ui::user_panel_view::PanelView`
-     (or the single view whose name ends with `::user_panel_view::PanelView`), and
+   - the render entry of the account-row panel view: `discord_desktop_user_panel_view::view::UserPanelView`
+     on Discord Phoenix 2.0.101321/2.0.101652, or `discord_desktop::ui::user_panel_view::PanelView`
+     on older builds (or the single view whose name ends with `::user_panel_view::PanelView`).
+     Sunbird's view table on 2.0.101652 does not currently include the panel view, so on that
+     build the library reports it cannot find the view and the plugin keeps the JS badges; and
    - GPUI's `Div` and `Img` builders and struct offsets (`locate::gpui`, `locate::gpui_layout`,
      `locate::image::img_builders`).
 3. It hooks the render entry through `Api::hook` (Sunbird's own ShadowHook, which removes the

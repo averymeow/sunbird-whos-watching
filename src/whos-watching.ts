@@ -40,11 +40,15 @@ declare const __WW_NATIVE__: boolean;
   /** Sunbird keeps at most 8 icons in one patched row. */
   const MAX_AVATAR_ICONS = 8;
   /**
-   * The account-row panel view as Desktop Phoenix names it. The first name that
-   * matches exactly one view and can be hooked wins; the second is the full path
-   * for builds where the short name is ambiguous.
+   * The account-row panel view as Desktop Phoenix names it, newest first. Since
+   * Discord Phoenix 2.0.101321/2.0.101652 the type lives in its own crate as
+   * `discord_desktop_user_panel_view::view::UserPanelView`; older builds used
+   * `discord_desktop::ui::user_panel_view::PanelView`. The first name that matches
+   * exactly one view and can be hooked wins; the short name is last because
+   * Sunbird accepts any trailing path segments when they name one type.
    */
   const PANEL_VIEW_NAMES = [
+    "discord_desktop_user_panel_view::view::UserPanelView",
     "user_panel_view::PanelView",
     "discord_desktop::ui::user_panel_view::PanelView",
   ];

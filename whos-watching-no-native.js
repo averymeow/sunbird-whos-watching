@@ -8,6 +8,7 @@
   (() => {
     "use strict";
     let SNOWFLAKE = /^\d{1,25}$/, PANEL_VIEW_NAMES = [
+      "discord_desktop_user_panel_view::view::UserPanelView",
       "user_panel_view::PanelView",
       "discord_desktop::ui::user_panel_view::PanelView"
     ], AVATAR_BADGE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0ZM8 3.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2ZM3.4 13.6a4.6 4.6 0 0 1 9.2 0Z"/></svg>', SIMULATED_VIEWERS = [

@@ -23,8 +23,12 @@ async function flush() {
   for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setImmediate(resolve));
 }
 
-/** Builds a fake `phoenix` and records everything the plugin asks it to do. */
-function makePhoenix({ native, users = {} } = {}) {
+/**
+ * Builds a fake `phoenix` and records everything the plugin asks it to do.
+ * `patchViewNames` are the view names this fake Sunbird build can patch: by
+ * default the older name every shipped build used to accept.
+ */
+function makePhoenix({ native, users = {}, patchViewNames = ["user_panel_view::PanelView"] } = {}) {
   const log = { info: [], warn: [], error: [], debug: [] };
   const calls = {
     logs: log,
@@ -125,7 +129,7 @@ function makePhoenix({ native, users = {} } = {}) {
       },
       patchView(name) {
         calls.patchViews.push(name);
-        if (name !== "user_panel_view::PanelView") throw new Error(`unknown view ${name}`);
+        if (!patchViewNames.includes(name)) throw new Error(`unknown view ${name}`);
         let current = null;
         patchHandle = {
           update(patch) {
@@ -212,6 +216,11 @@ const SIMULATED_URLS = [
   "https://cdn.discordapp.com/embed/avatars/2.png",
 ];
 
+/** The 2.0.101652 name the plugin tries first, and the older one after it. */
+const NEW_VIEW = "discord_desktop_user_panel_view::view::UserPanelView";
+const OLD_VIEW = "user_panel_view::PanelView";
+const OLD_BUILD_ATTEMPTS = [NEW_VIEW, OLD_VIEW];
+
 // ---------------------------------------------------------------------------
 // whos-watching-no-native.js
 // ---------------------------------------------------------------------------
@@ -237,7 +246,7 @@ test("no-native: simulated spectators drive the panel, header button, badges and
 
   assert.deepEqual(calls.panel.state, { title: "Spectators \u00b7 3" });
   assert.equal(calls.headerUpdates.at(-1).label, "Spectators (3)");
-  assert.deepEqual(calls.patchViews, ["user_panel_view::PanelView"]);
+  assert.deepEqual(calls.patchViews, OLD_BUILD_ATTEMPTS);
   const badge = calls.patchUpdates.at(-1);
   assert.equal(badge.after.text, "");
   assert.equal(badge.after.icons.length, 3);
@@ -276,6 +285,24 @@ test("no-native: simulated spectators drive the panel, header button, badges and
   await flush();
   assert.equal(calls.panel.state, null);
   assert.equal(calls.headerUpdates.at(-1).label, "Spectators");
+});
+
+test("no-native: hooks the 2.0.101652 view name when the build names only that one", async () => {
+  const { calls, values } = await load(NO_NATIVE, { patchViewNames: [NEW_VIEW] });
+  values.simulateViewers = true;
+  await flush();
+
+  assert.deepEqual(calls.patchViews, [NEW_VIEW], "the newer name is tried first and accepted");
+  assert.equal(calls.patchUpdates.at(-1).after.icons.length, 3);
+  assert.equal(calls.logs.warn.length, 0);
+  assert.deepEqual(calls.panel.state, { title: "Spectators \u00b7 3" });
+
+  // On this build the plugin knows not to keep retrying, and turning the row
+  // off clears it through the same handle.
+  values.avatarRow = false;
+  await flush();
+  assert.deepEqual(calls.patchUpdates.at(-1), {});
+  assert.equal(calls.patchViews.length, 1);
 });
 
 test("no-native: a real stream fetches names, notifies on a new viewer, and lists them", async () => {
@@ -385,7 +412,7 @@ test("native: with empty constants the library is never loaded and badges are us
   await flush();
   assert.equal(calls.nativeLoads.length, 0);
   assert.equal(calls.nativeCalls.length, 0);
-  assert.deepEqual(calls.patchViews, ["user_panel_view::PanelView"]);
+  assert.deepEqual(calls.patchViews, OLD_BUILD_ATTEMPTS);
   assert.equal(calls.patchUpdates.at(-1).after.icons.length, 3);
 });
 
@@ -467,7 +494,7 @@ test("native: a library that cannot hook falls back to SVG badges with one warni
   assert.equal(calls.nativeLoads.length, 1);
   assert.equal(calls.nativeCalls.filter((c) => c.arg !== "[]").length, 1, "stops calling after a failure");
   assert.equal(calls.logs.warn.filter((line) => line.includes("view not found")).length, 1);
-  assert.deepEqual(calls.patchViews, ["user_panel_view::PanelView"]);
+  assert.deepEqual(calls.patchViews, OLD_BUILD_ATTEMPTS);
   assert.equal(calls.patchUpdates.at(-1).after.icons.length, 3);
   assert.deepEqual(calls.panel.state, { title: "Spectators \u00b7 3" });
 
