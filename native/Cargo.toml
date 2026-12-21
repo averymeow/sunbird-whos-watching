@@ -1,0 +1,33 @@
+[package]
+name = "whos-watching-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Native avatar row for the WhosWatching Sunbird plugin (Discord Phoenix, Windows x86-64)"
+license = "MIT"
+
+# Its own workspace root: the crate is built from this folder on its own.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# Sunbird's reverse-engineering crates at the revision the native ABI below was
+# read from. They are fetched from GitHub at build time.
+phoenix-hook = { git = "https://github.com/sunbird-tools/sunbird", rev = "f215d3acb6178fdba9d79081217a8113791be3b1" }
+phoenix-sigs = { git = "https://github.com/sunbird-tools/sunbird", rev = "f215d3acb6178fdba9d79081217a8113791be3b1" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# phoenix-hook names ShadowHook symbols that only exist inside Discord. The
+# stub defines them so this library links on its own; nothing here calls them.
+[patch."https://github.com/sunbird-tools/sunhook"]
+sunhook-sys = { path = "sunhook-sys-stub" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "z"
+strip = true
+panic = "unwind"

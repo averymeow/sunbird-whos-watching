@@ -1,0 +1,88 @@
+# whos-watching-native
+
+Optional native library (Windows x86-64 DLL) for the WhosWatching Sunbird plugin. It draws the
+spectators' real avatar pictures in a small row under Discord's account-row panel, where the
+plugin's JS alone can only draw single-colour SVG badges.
+
+> **Status: compiles and passes its unit tests; not yet run against a live Discord Phoenix client.**
+> `cargo test` passes (6 tests), `cargo build` succeeds in debug and release on the host, and
+> `cargo check --target x86_64-pc-windows-msvc` is clean. The Windows DLL link step runs in
+> `.github/workflows/native.yml` on `windows-latest`. The library is tied to Sunbird's native
+> API version 1 and to the Sunbird revision pinned in `Cargo.toml`. If locating or hooking fails
+> on a Discord build, the library reports the error and the plugin keeps drawing its SVG badges.
+
+## How it works
+
+The plugin declares the `native` permission and loads this DLL with
+`phoenix.native.load(url, sha256)` on Windows, then calls it with `phoenix.native.call`.
+
+1. `sunbird_native_init(api)` stores Sunbird's `Api` (a field-for-field copy of
+   `crates/runtime/src/native.rs`) and starts a worker thread, because Sunbird's code index
+   can take seconds to build and `init` runs on Discord's UI thread.
+2. The worker asks Sunbird for its index of Discord (`Api::index`), builds a `phoenix_sigs`
+   `Index` from it, and looks up:
+   - the render entry of the account-row panel view, `discord_desktop::ui::user_panel_view::PanelView`
+     (or the single view whose name ends with `::user_panel_view::PanelView`), and
+   - GPUI's `Div` and `Img` builders and struct offsets (`locate::gpui`, `locate::gpui_layout`,
+     `locate::image::img_builders`).
+3. It hooks the render entry through `Api::hook` (Sunbird's own ShadowHook, which removes the
+   hook when the plugin unloads). Sunbird's `phoenix.ui.patchView` hooks the same entry.
+4. After the original render runs, the detour appends a horizontal row of 16px `Img` elements
+   with an 8px corner radius (circles) to the view's root `Div`, or wraps the view and the row
+   in a column when the root is not a plain `Div`.
+5. `ww_set_viewers` receives the viewer list from the plugin as a JSON array of
+   `{"id": "...", "url": "https://cdn.discordapp.com/..."}` (at most 8 are drawn; only URLs on
+   `https://cdn.discordapp.com/` are accepted), stores it, and asks Sunbird for a redraw.
+
+## Exports
+
+| Export | Signature | Purpose |
+| --- | --- | --- |
+| `sunbird_native_init` | `int (const SunbirdApi *api)` | Stores the API, starts locating and hooking. Returns 0 on success. |
+| `sunbird_native_unload` | `void (void)` | Removes the hook and forgets the API. |
+| `ww_set_viewers` | `void (const u8 *arg, usize len, reply, slot)` | Sets the viewers to draw; replies with JSON `{"ok", "hooked", "pending", "error", "count"}`. |
+
+`ww_set_viewers` reply:
+
+- `hooked: true` — the panel view is hooked and the row is drawn.
+- `hooked: false, pending: true` — locating is still running (the plugin polls again).
+- `hooked: false, pending: false, error: "..."` — locating or hooking failed; the plugin stops
+  calling and falls back to its SVG badges.
+
+## Building
+
+The easiest way is the **Build native library** workflow in the repository root
+(`.github/workflows/native.yml`, run it from the Actions tab or push a `native-v*` tag). It
+builds on `windows-latest`, uploads `dist/whos-watching-native.dll` and its `.sha256`, and
+attaches them to a release for tags.
+
+Locally, on Windows with Rust installed:
+
+```
+cargo test --locked --manifest-path native/Cargo.toml
+cargo build --locked --release --manifest-path native/Cargo.toml --target x86_64-pc-windows-msvc
+```
+
+The DLL lands in `native/target/x86_64-pc-windows-msvc/release/whos_watching_native.dll`.
+
+Then host the DLL at an HTTPS URL and put the URL and SHA-256 into `NATIVE_LIBRARY_URL` and
+`NATIVE_LIBRARY_SHA256` in `src/whos-watching.ts` (or directly in the built `whos-watching.js`,
+where they stay as editable named constants) and rebuild the plugin (`npm run build`, or
+`npm run build:native` for just the native variant; the build also writes
+`whos-watching-no-native.js`, which has no `native` permission and no loader).
+Sunbird shows the user a warning with the hash before it loads a library for the first time.
+
+### Why the stub crate
+
+`phoenix-hook` references ShadowHook's C functions, which only exist inside Discord. The
+`[patch]` section in `Cargo.toml` swaps `sunhook-sys` for `sunhook-sys-stub/`, a small `no_std`
+crate that defines those symbols as "not supported". This library never calls them: hooks go
+through Sunbird's `Api::hook`, which owns the real ShadowHook instance.
+
+## Files
+
+- `src/lib.rs` — everything: the `Api` copy, the `ww_set_viewers` export, locating, the render
+  detour, the GPUI element helpers and unit tests for the pure parts.
+- `sunhook-sys-stub/` — the ShadowHook symbol stub described above.
+- `Cargo.toml` — dependencies (`phoenix-hook` and `phoenix-sigs` from GitHub at the pinned
+  Sunbird revision) and release profile.
