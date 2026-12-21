@@ -53,6 +53,26 @@ function headerFor(native) {
   });
 }
 
+/**
+ * For the no-native copy: blank NATIVE_LIBRARY_URL and NATIVE_LIBRARY_SHA256 while
+ * loading the source, so the bundle never contains the DLL's URL or hash (the
+ * loader is removed anyway; blanking them also lets esbuild drop the constants).
+ */
+const blankLibraryConstants = {
+  name: "blank-library-constants",
+  setup(build) {
+    build.onLoad({ filter: /whos-watching\.ts$/ }, async (args) => {
+      const text = await readFile(args.path, "utf8");
+      const contents = text.replace(
+        /^(\s*const NATIVE_LIBRARY_(?:URL|SHA256)\b[^=]*?=)[^;]*;/gm,
+        '$1 "";',
+      );
+      if (contents === text) throw new Error("NATIVE_LIBRARY_URL / NATIVE_LIBRARY_SHA256 not found to blank");
+      return { contents, loader: "ts" };
+    });
+  },
+};
+
 for (const name of names) {
   const variant = VARIANTS[name];
   const header = headerFor(variant.native);
@@ -74,6 +94,7 @@ for (const name of names) {
     // The native build is left unfolded so NATIVE_LIBRARY_URL and
     // NATIVE_LIBRARY_SHA256 stay editable in the built file.
     minifySyntax: !variant.native,
+    plugins: variant.native ? [] : [blankLibraryConstants],
     logLevel: "warning",
     metafile: true,
   });

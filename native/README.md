@@ -63,8 +63,9 @@ The easiest way is the **Build native library** workflow in the repository root
   `native-v1`), the DLL and its checksum are attached to that release too.
 - `plugin` (tags only) rebuilds the plugin with that release's DLL URL and SHA-256 filled in
   and attaches `whos-watching.js` and `whos-watching-no-native.js` to the release, so the
-  release's `whos-watching.js` can be installed as-is. Nothing is committed back to the
-  repository, whose source keeps the empty defaults.
+  release's `whos-watching.js` matches its own release whatever the source currently points
+  at. Nothing is committed back to the repository: its source and its `whos-watching.js`
+  keep pointing at the `native-v1` release.
 
 Locally, on Windows with Rust installed:
 
@@ -79,7 +80,9 @@ Then host the DLL at an HTTPS URL and put the URL and SHA-256 into `NATIVE_LIBRA
 `NATIVE_LIBRARY_SHA256` in `src/whos-watching.ts` (or directly in the built `whos-watching.js`,
 where they stay as editable named constants) and rebuild the plugin (`npm run build`, or
 `npm run build:native` for just the native variant; the build also writes
-`whos-watching-no-native.js`, which has no `native` permission and no loader).
+`whos-watching-no-native.js`, which has no `native` permission and no loader). The source
+already points at the `native-v1` release (`d081ba22…ab63`), so a plain `npm run build`
+produces a plugin that loads the DLL on Windows by itself.
 Sunbird shows the user a warning with the hash before it loads a library for the first time.
 
 ### Why the stub crate

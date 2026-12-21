@@ -19,8 +19,8 @@
       "discord_desktop::ui::user_panel_view::PanelView"
     ];
     const AVATAR_BADGE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0ZM8 3.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2ZM3.4 13.6a4.6 4.6 0 0 1 9.2 0Z"/></svg>';
-    const NATIVE_LIBRARY_URL = "";
-    const NATIVE_LIBRARY_SHA256 = "";
+    const NATIVE_LIBRARY_URL = "https://github.com/averymeow/sunbird-whos-watching/releases/download/native-v1/whos-watching-native.dll";
+    const NATIVE_LIBRARY_SHA256 = "d081ba220340dfcf12797cd7a7d267613396cd4263675865712be91a0d25ab63";
     const NATIVE_VIEWER_LIMIT = 8;
     const NATIVE_POLL_MS = 1200;
     const NATIVE_MAX_POLLS = 40;

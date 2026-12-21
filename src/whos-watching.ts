@@ -57,15 +57,17 @@ declare const __WW_NATIVE__: boolean;
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0ZM8 3.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2ZM3.4 13.6a4.6 4.6 0 0 1 9.2 0Z"/></svg>';
 
   /**
-   * Optional native library (Windows x64) that draws the spectators' real
-   * avatars instead of the SVG badges. Leave both empty to never load it.
-   * Point them at the DLL built by .github/workflows/native.yml:
-   *   NATIVE_LIBRARY_URL = "https://github.com/averymeow/sunbird-whos-watching/releases/download/native-v1/whos-watching-native.dll"
-   *   NATIVE_LIBRARY_SHA256 = "<the DLL's sha256, lowercase hex>"
-   * Sunbird asks the user to accept each new hash before a library runs.
+   * Native library (Windows x64) that draws the spectators' real avatars instead
+   * of the SVG badges. It is built by .github/workflows/native.yml and attached
+   * to the repository's GitHub releases. With the URL and hash set, the plugin
+   * downloads, verifies and loads it by itself on Windows when the avatar row is
+   * wanted; Sunbird still asks the user to accept this hash the first time.
+   * Set both to "" to never load it (or use whos-watching-no-native.js, which
+   * has no loader at all).
    */
-  const NATIVE_LIBRARY_URL = "";
-  const NATIVE_LIBRARY_SHA256 = "";
+  // Typed as `string` so setting them back to "" stays a valid runtime check.
+  const NATIVE_LIBRARY_URL: string = "https://github.com/averymeow/sunbird-whos-watching/releases/download/native-v1/whos-watching-native.dll";
+  const NATIVE_LIBRARY_SHA256: string = "d081ba220340dfcf12797cd7a7d267613396cd4263675865712be91a0d25ab63";
   /** The native row draws at most this many avatars. */
   const NATIVE_VIEWER_LIMIT = 8;
   /** How often to re-check while the native library is still locating the view. */

@@ -329,32 +329,57 @@ test("no-native: a real stream fetches names, notifies on a new viewer, and list
 // whos-watching.js (native variant)
 // ---------------------------------------------------------------------------
 
-/** The shipped native bundle with the two library constants filled in, in memory only. */
-async function loadNativeBundle(native, { fillConstants = true } = {}) {
-  const built = await load(NATIVE, { native }, (raw) => {
-    if (!fillConstants) return raw;
-    const patched = raw
-      .replace('const NATIVE_LIBRARY_URL = "";', 'const NATIVE_LIBRARY_URL = "https://example.test/whos-watching-native.dll";')
-      .replace('const NATIVE_LIBRARY_SHA256 = "";', 'const NATIVE_LIBRARY_SHA256 = "0123456789abcdef";');
-    assert.notEqual(patched, raw, "the two constants should be editable in the built native bundle");
-    return patched;
-  });
-  return built;
+const URL_LINE = /const NATIVE_LIBRARY_URL = "([^"]*)";/;
+const SHA_LINE = /const NATIVE_LIBRARY_SHA256 = "([^"]*)";/;
+
+/** The library URL and SHA-256 the built native bundle carries. */
+function shippedConstants(source) {
+  const url = URL_LINE.exec(source);
+  const sha = SHA_LINE.exec(source);
+  assert.ok(url && sha, "the built native bundle should carry NATIVE_LIBRARY_URL and NATIVE_LIBRARY_SHA256");
+  return { url: url[1], sha: sha[1] };
 }
 
-test("native: header declares native, and the library constants are editable in the built file", async () => {
+/**
+ * Runs the shipped native bundle. `constants: "empty"` blanks the two library
+ * constants in memory, to check the no-library path without rebuilding.
+ */
+async function loadNativeBundle(native, { constants = "built" } = {}) {
+  return load(NATIVE, { native }, (raw) => {
+    if (constants !== "empty") return raw;
+    const patched = raw.replace(URL_LINE, 'const NATIVE_LIBRARY_URL = "";').replace(SHA_LINE, 'const NATIVE_LIBRARY_SHA256 = "";');
+    assert.notEqual(patched, raw, "the two constants should be present and blankable");
+    return patched;
+  });
+}
+
+test("native: header declares native, and the library constants are baked into the built file", async () => {
   const source = await readFile(NATIVE, "utf8");
   const header = source.split("\n").find((line) => line.startsWith("// @permissions"));
   assert.equal(header, "// @permissions gateway discord-read native");
-  assert.ok(source.includes('const NATIVE_LIBRARY_URL = "";'));
-  assert.ok(source.includes('const NATIVE_LIBRARY_SHA256 = "";'));
+  const { url, sha } = shippedConstants(source);
+  // Either both are empty (the plugin never loads a DLL) or they name an HTTPS
+  // library and its full SHA-256 (the plugin loads it on its own).
+  if (url !== "" || sha !== "") {
+    assert.match(url, /^https:\/\/\S+\.dll$/);
+    assert.match(sha, /^[0-9a-f]{64}$/);
+  }
   assert.ok(source.includes("ww_set_viewers"));
+});
+
+test("native: the repository bundle points at the native-v1 DLL", async () => {
+  const { url, sha } = shippedConstants(await readFile(NATIVE, "utf8"));
+  assert.equal(
+    url,
+    "https://github.com/averymeow/sunbird-whos-watching/releases/download/native-v1/whos-watching-native.dll",
+  );
+  assert.equal(sha, "d081ba220340dfcf12797cd7a7d267613396cd4263675865712be91a0d25ab63");
 });
 
 test("native: with empty constants the library is never loaded and badges are used", async () => {
   const { calls, values } = await loadNativeBundle(
     { load: () => Promise.reject(new Error("must not be called")), call: () => undefined },
-    { fillConstants: false },
+    { constants: "empty" },
   );
   values.simulateViewers = true;
   await flush();
@@ -380,13 +405,15 @@ test("native: loads the DLL, sends real avatar URLs, waits while pending, then d
       return JSON.stringify({ ok: true, hooked: true, pending: false, error: null, count: list.length });
     },
   };
-  const { calls, values, errors } = await loadNativeBundle(native);
+  const { calls, values, errors, source } = await loadNativeBundle(native);
   assert.deepEqual(errors, []);
 
-  // The plugin tries to load the library as soon as it wants an avatar row.
-  assert.deepEqual(calls.nativeLoads, [
-    { url: "https://example.test/whos-watching-native.dll", sha: "0123456789abcdef" },
-  ]);
+  // The plugin tries to load the library as soon as it wants an avatar row, from the
+  // URL and SHA-256 baked into the bundle (no editing needed after install).
+  const shipped = shippedConstants(source);
+  assert.deepEqual(calls.nativeLoads, [shipped]);
+  assert.match(calls.nativeLoads[0].url, /^https:\/\/github\.com\//);
+  assert.match(calls.nativeLoads[0].sha, /^[0-9a-f]{64}$/);
   assert.equal(calls.patchViews.length, 0, "no JS badge hook while the native library is loading");
 
   values.simulateViewers = true;
