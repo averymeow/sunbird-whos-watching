@@ -610,7 +610,12 @@ fn find_user_panel_render(index: &Index<'_>) -> Result<(usize, usize), String> {
             "user panel render {render:?} has {count} callers, not 1"
         ));
     }
-    let args = stack_arity(index, &render).unwrap_or(default_panel_args(anchor));
+    // In a live process the stack walk can over-count (indirect calls through
+    // CFG/IAT slots are no longer in-image calls), reporting more arguments than
+    // a hook can forward; fall back to the anchor's verified count then.
+    let args = stack_arity(index, &render)
+        .filter(|&n| (1..=MOST_ARGS).contains(&n))
+        .unwrap_or(default_panel_args(anchor));
     let app_arg = panel_app_arg(args)?;
     let sites = index.call_sites(render.start);
     let site = single_call_site(&sites, render.start)?;
