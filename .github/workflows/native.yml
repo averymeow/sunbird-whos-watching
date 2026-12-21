@@ -85,8 +85,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Tags only: rebuild whos-watching.js with this release's DLL URL and SHA-256 filled
-  # in, so the file attached to the release works as-is. The repository source keeps
-  # the empty defaults; nothing is committed back.
+  # in, so the file attached to the release matches this release whatever the source
+  # currently points at. Nothing is committed back.
   plugin:
     needs: windows-x64
     if: startsWith(github.ref, 'refs/tags/native-v')
@@ -109,10 +109,10 @@ jobs:
           npm run typecheck
           npm run build
           npm test
-          sed -i "s|^  const NATIVE_LIBRARY_URL = \"\";|  const NATIVE_LIBRARY_URL = \"$LIB_URL\";|" src/whos-watching.ts
-          sed -i "s|^  const NATIVE_LIBRARY_SHA256 = \"\";|  const NATIVE_LIBRARY_SHA256 = \"$SHA256\";|" src/whos-watching.ts
-          grep -qF "NATIVE_LIBRARY_URL = \"$LIB_URL\";" src/whos-watching.ts
-          grep -qF "NATIVE_LIBRARY_SHA256 = \"$SHA256\";" src/whos-watching.ts
+          sed -i -E "s|^  const NATIVE_LIBRARY_URL: string = \"[^\"]*\";|  const NATIVE_LIBRARY_URL: string = \"$LIB_URL\";|" src/whos-watching.ts
+          sed -i -E "s|^  const NATIVE_LIBRARY_SHA256: string = \"[^\"]*\";|  const NATIVE_LIBRARY_SHA256: string = \"$SHA256\";|" src/whos-watching.ts
+          grep -qF "NATIVE_LIBRARY_URL: string = \"$LIB_URL\";" src/whos-watching.ts
+          grep -qF "NATIVE_LIBRARY_SHA256: string = \"$SHA256\";" src/whos-watching.ts
           npm run build:native
           grep -qF "$LIB_URL" whos-watching.js
           grep -qF "$SHA256" whos-watching.js
@@ -129,3 +129,4 @@ jobs:
             echo "- \`whos-watching.js\` in this release has the DLL URL and SHA-256 filled in; install it directly."
             echo "- \`whos-watching-no-native.js\` is the copy without the \`native\` permission."
           } >> "$GITHUB_STEP_SUMMARY"
+
