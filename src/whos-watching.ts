@@ -70,8 +70,8 @@ declare const __WW_NATIVE__: boolean;
    * has no loader at all).
    */
   // Typed as `string` so setting them back to "" stays a valid runtime check.
-  const NATIVE_LIBRARY_URL: string = "https://github.com/averymeow/sunbird-whos-watching/releases/download/native-v1/whos-watching-native.dll";
-  const NATIVE_LIBRARY_SHA256: string = "d081ba220340dfcf12797cd7a7d267613396cd4263675865712be91a0d25ab63";
+  const NATIVE_LIBRARY_URL: string = "https://github.com/averymeow/sunbird-whos-watching/releases/download/native-v2/whos-watching-native.dll";
+  const NATIVE_LIBRARY_SHA256: string = "9c99c295f4e8f25dc12e8280c6d72a4d794721c38645d921d734874790994a93";
   /** The native row draws at most this many avatars. */
   const NATIVE_VIEWER_LIMIT = 8;
   /** How often to re-check while the native library is still locating the view. */

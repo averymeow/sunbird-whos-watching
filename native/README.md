@@ -4,12 +4,17 @@ Optional native library (Windows x86-64 DLL) for the WhosWatching Sunbird plugin
 spectators' real avatar pictures in a small row under Discord's account-row panel, where the
 plugin's JS alone can only draw single-colour SVG badges.
 
-> **Status: builds for Windows in CI and passes its unit tests; not yet run against a live Discord
-> Phoenix client.** `cargo test` passes (7 tests), `cargo build` succeeds in debug and release on
+> **Status: builds for Windows in CI, passes its unit tests, and loads in Sunbird on Windows;
+> drawing avatars inside Discord is still unverified.** `cargo test` passes (7 tests), `cargo build` succeeds in debug and release on
 > the host, and `cargo check --target x86_64-pc-windows-msvc` is clean. The Windows DLL is built
-> and linked by `.github/workflows/native.yml` on `windows-latest`; the first one is attached to
-> the `native-v1` release (662,016 bytes, SHA-256
-> `d081ba220340dfcf12797cd7a7d267613396cd4263675865712be91a0d25ab63`). The library is tied to
+> and linked by `.github/workflows/native.yml` on `windows-latest`; the current one is attached to
+> the `native-v2` release (663,552 bytes, SHA-256
+> `9c99c295f4e8f25dc12e8280c6d72a4d794721c38645d921d734874790994a93`, the first build that also
+> looks up `discord_desktop_user_panel_view::view::UserPanelView`); the earlier `native-v1` release
+> has 662,016 bytes, SHA-256 `d081ba220340dfcf12797cd7a7d267613396cd4263675865712be91a0d25ab63`.
+> The `native-v1` DLL loaded and ran in Sunbird v0.8.6 on Windows with Discord Phoenix 2.0.101652,
+> reaching the view lookup, where it reported `no view named … on this build` (see below);
+> drawing real avatars inside Discord is still unverified. The library is tied to
 > Sunbird's native API version 1 and to the Sunbird revision pinned in `Cargo.toml`. If locating
 > or hooking fails on a Discord build, the library reports the error and the plugin keeps drawing
 > its SVG badges.
@@ -68,7 +73,10 @@ The easiest way is the **Build native library** workflow in the repository root
   and attaches `whos-watching.js` and `whos-watching-no-native.js` to the release, so the
   release's `whos-watching.js` matches its own release whatever the source currently points
   at. Nothing is committed back to the repository: its source and its `whos-watching.js`
-  keep pointing at the `native-v1` release.
+  keep pointing at the `native-v2` release. (The `native-v2` release was tagged while the
+  repository still had an older copy of this workflow, whose `plugin` job could not patch
+  the source's `: string` constants, so only the DLL and its checksum were attached there;
+  the repository's `whos-watching.js` carries the same `native-v2` URL and hash.)
 
 Locally, on Windows with Rust installed:
 
@@ -84,7 +92,7 @@ Then host the DLL at an HTTPS URL and put the URL and SHA-256 into `NATIVE_LIBRA
 where they stay as editable named constants) and rebuild the plugin (`npm run build`, or
 `npm run build:native` for just the native variant; the build also writes
 `whos-watching-no-native.js`, which has no `native` permission and no loader). The source
-already points at the `native-v1` release (`d081ba22…ab63`), so a plain `npm run build`
+already points at the `native-v2` release (`9c99c295…4a93`), so a plain `npm run build`
 produces a plugin that loads the DLL on Windows by itself.
 Sunbird shows the user a warning with the hash before it loads a library for the first time.
 

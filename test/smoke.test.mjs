@@ -394,13 +394,13 @@ test("native: header declares native, and the library constants are baked into t
   assert.ok(source.includes("ww_set_viewers"));
 });
 
-test("native: the repository bundle points at the native-v1 DLL", async () => {
+test("native: the repository bundle points at the native-v2 DLL", async () => {
   const { url, sha } = shippedConstants(await readFile(NATIVE, "utf8"));
   assert.equal(
     url,
-    "https://github.com/averymeow/sunbird-whos-watching/releases/download/native-v1/whos-watching-native.dll",
+    "https://github.com/averymeow/sunbird-whos-watching/releases/download/native-v2/whos-watching-native.dll",
   );
-  assert.equal(sha, "d081ba220340dfcf12797cd7a7d267613396cd4263675865712be91a0d25ab63");
+  assert.equal(sha, "9c99c295f4e8f25dc12e8280c6d72a4d794721c38645d921d734874790994a93");
 });
 
 test("native: with empty constants the library is never loaded and badges are used", async () => {
